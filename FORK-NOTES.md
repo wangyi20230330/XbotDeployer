@@ -1,0 +1,48 @@
+# 关于本 fork（FORK-NOTES）
+
+- **上游**：<https://github.com/tom613951/XbotDeployer>（作者 tom613951）
+- **本 fork**：<https://github.com/wangyi20230330/XbotDeployer>
+- **本分支基线**：上游 `v2.2.1`（`c2ff6c7`，2026-12-23）
+- **版本号**：`2.2.1-elements.1`（基于上游 v2.2.1 + 元素库迁移修复移植）
+- **回退基线**：`main` 分支的 `v1.1.5` 是旧的 Python / PyQt6 版；本分支是 C# / .NET 10 WPF 版，两者并存，未改写 `main`。
+
+## 上游 v2.x 变化与升级结论
+
+上游从 v2.0 起把项目从 Python 重写为 C# / WPF，并在 v2.1.0、v2.2.0、v2.2.1 增加了原生双通道发版、子流程完整性修复、非默认盘符支持、账号映射加固等能力。两边历史与语言不同，**不能 `git merge`/直接 cherry-pick**；正确做法是以上游 v2.2.1 为基线，把本 fork 的业务优化逐项移植。
+
+截至上游 v2.2.1，`Core/Packager.cs` 仍只复制 `xbot_robot/`，`Core/ShadowBotDeployer.cs` 的注册载荷仍是 `elementLibraryCodes: []`、`elementLibraryStatus: 0`，**元素库丢失问题依然存在**。
+
+## fork 优化逐项处置
+
+| fork 原优化（Python 版） | 上游 v2.2.1 现状 | 本分支处置 |
+|---|---|---|
+| v1.1.4 `c9dcc84`：`xbot_selectors/` 打进 `package.bot` 根 | 未包含，仅复制 `xbot_robot/` | **已移植**到 `Packager.ApplyElementLibrary` |
+| v1.1.4：`selectordependencies` = 磁盘 `element_*` ∪ 原声明并回填 | 未包含 | **已移植**，同时回填包内与随包 sidecar `package.json` |
+| v1.1.4：注册登记 `elementLibraryCodes`、`elementLibraryStatus=1` | 写死空数组 / 0 | **已移植**到 `ShadowBotDeployer.BuildCreateDevelopPayload`（`appPackage` 与顶层均带状态） |
+| v1.1.4：`XBOT_INCLUDE_ELEMENTS` / `XBOT_ELEMENT_STATUS` 回退开关 | 无 | **已移植**；关闭时真正恢复上游的「不打包、空登记、status 0」 |
+| v1.1.4：`XBOT_ELEMENTS_LAYOUT=wrap` 实验布局 | 上游采用包根布局 | **不移植**：原文档标注未验证；本分支只用实测有效的 root 布局 |
+| v1.1.4：元素目录查找（同级优先、回退嵌套） | 无 | **已移植并加固**：仅在目录名为 `xbot_robot` 时查同级，避免 `robotDir` 即应用根时误取父目录；同级与嵌套并存时以同级为准且不残留嵌套旧副本 |
+| v1.1.5 `7e7cdcc`：中文 GBK 控制台打印 emoji 崩溃 | C# WPF 使用 UTF-16 / Unicode 日志，无此问题 | **不需要移植** |
+| v1.1.0–v1.1.3：幽灵成功校验、激活、子流程显示、指令集迁移、暗色日志等 | 上游 v2.x 已重写并具备对应能力（云端列表校验、自动发版、子流程完整性、非默认盘符、日志控制台等） | 采用上游实现，不重复移植 |
+
+详细根因、改动位置、验证证据与回退方式见 [docs/ELEMENTS-FIX.md](docs/ELEMENTS-FIX.md)。
+
+## 开关（环境变量）
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `XBOT_INCLUDE_ELEMENTS` | `1` | 设为 `0` 关闭元素库打包/回填/登记，恢复上游行为 |
+| `XBOT_ELEMENT_STATUS` | 开启时 `1`，关闭时 `0` | 显式覆盖注册载荷中的 `elementLibraryStatus`（`appPackage` 与顶层同时生效） |
+
+## 同步上游
+
+```bash
+git remote add upstream https://github.com/tom613951/XbotDeployer.git   # 若还没有
+git fetch upstream
+git switch -c upgrade/upstream-vX.Y.Z-elements upstream/main           # 新开分支，保留已验证分支
+# 重新核对并移植 ElementMigration / Packager / ShadowBotDeployer 三处，跑测试与真实样本核验后再切换
+```
+
+## 许可证
+
+上游**未声明 LICENSE**。本 fork 保留上游署名，不对上游代码作额外授权声明；若打算对外分发/商用，请先取得上游作者许可。

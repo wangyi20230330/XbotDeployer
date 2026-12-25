@@ -1,6 +1,8 @@
 # XbotDeployer
 
 > **使用建议：建议开通影刀创业版 / 企业版以获得完整的云端应用同步、协同开发及自定义指令集生态支持。**
+>
+> **本 fork 分支说明**：基于上游 `tom613951/XbotDeployer` **v2.2.1**（C# / .NET 10 WPF 重构版），并移植 fork v1.1.4 实测有效的**元素库随迁移走**修复，版本号 `2.2.1-elements.1`。详见 [FORK-NOTES.md](FORK-NOTES.md) 与 [docs/ELEMENTS-FIX.md](docs/ELEMENTS-FIX.md)。
 
 XbotDeployer 是一款用于在不同账号间打包、迁移和部署影刀（ShadowBot）本地应用的桌面工具。支持读取本地应用与元数据，并将其打包同步至目标接收账号的云端空间。
 
@@ -16,6 +18,7 @@ XbotDeployer 是一款用于在不同账号间打包、迁移和部署影刀（S
   - **双模式安全删除**：默认提供“仅清除本地缓存与文件”（安全防误删，保留云端空间及同步状态）与“彻底删除（本地与云端同步销毁）”（联动官方网关注销云端登记并彻底清理本地记录）。
   - **定位与详情**：支持一键在资源管理器中打开应用根目录及查看完整元数据。
 - **应用打包与规范化导出**：将本地应用打包为标准的 Zip 备份格式，强制采用标准正斜杠路径分隔符，支持选择编译为 Python 字节码 (.pyc) 以保护源代码。
+- **元素库随迁移走（本 fork 优化）**：打包时把应用 `xbot_selectors/` 写入 `package.bot` 根，回填 `package.json.selectordependencies`（磁盘 `element_*` 目录 ∪ 原声明），云端注册时登记 `elementLibraryCodes` 并将 `elementLibraryStatus` 设为 1；兼容 `xbot_selectors` 与 `xbot_robot` 同级、嵌套在 `xbot_robot` 内、`robotDir` 即应用根目录三种布局。默认开启，`XBOT_INCLUDE_ELEMENTS=0` 可一键回退到上游行为，`XBOT_ELEMENT_STATUS` 可覆盖登记状态。
 - **跨账号云端部署**：通过 OAuth 认证与云存储接口，直接将本地应用同步推送至指定的接收方账号云端空间。
 - **常用联系人管理**：内置本地 SQLite 存储，支持持久化保存接收方账号密码，且数据独立存储在应用数据漫游目录（%APPDATA%），保持程序运行目录整洁。
 - **界面与交互体验**：基于 WPF UI 构建现代化 Fluent 界面，支持系统深浅色主题自适应、克制动效（跟随系统“显示动画”设置）、无抖动流畅交互及实时高对比度终端日志输出（分级着色、计数、复制）。

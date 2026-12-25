@@ -3,6 +3,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using XbotDeployer.Core;
 
 var total = 0;
@@ -89,6 +90,148 @@ finally
 {
     try { Directory.Delete(packRoot, true); } catch { }
     try { if (!string.IsNullOrEmpty(packOutDir)) Directory.Delete(packOutDir, true); } catch { }
+}
+
+// --- ElementMigration: 元素库随 package.bot 迁移（fork v1.1.4 修复移植） ----
+var elemRoot = NewTempDir();
+var elemOutDirs = new List<string>();
+var savedInclude = Environment.GetEnvironmentVariable("XBOT_INCLUDE_ELEMENTS");
+var savedStatus = Environment.GetEnvironmentVariable("XBOT_ELEMENT_STATUS");
+string JoinCodes(JsonNode? node) => string.Join(",", node!.AsArray().Select(x => x!.GetValue<string>()));
+string ReadEntryText(ZipArchiveEntry entry)
+{
+    using var reader = new StreamReader(entry.Open(), Encoding.UTF8);
+    return reader.ReadToEnd();
+}
+try
+{
+    Environment.SetEnvironmentVariable("XBOT_INCLUDE_ELEMENTS", null);
+    Environment.SetEnvironmentVariable("XBOT_ELEMENT_STATUS", null);
+
+    // 标准布局：xbot_robot 同级 xbot_selectors；声明 2 个 + 磁盘 2 个（交集 1）→ 并集 3 个。
+    var app = Path.Combine(elemRoot, "app-standard");
+    var robot = Path.Combine(app, "xbot_robot");
+    Directory.CreateDirectory(Path.Combine(robot, ".dev"));
+    var sourcePkgJson = "{\"name\":\"ElemApp\",\"version\":\"3\",\"robot_type\":\"app\",\"selectordependencies\":[\"element_bbb\",\"element_only_manifest\"],\"flows\":[{\"name\":\"主流程\",\"filename\":\"main\",\"kind\":\"Visual\"}]}";
+    File.WriteAllText(Path.Combine(robot, "package.json"), sourcePkgJson);
+    File.WriteAllText(Path.Combine(robot, ".dev", "main.flow.json"), "{\"name\":\"主流程\",\"blocks\":[]}");
+    var selectors = Path.Combine(app, "xbot_selectors");
+    Directory.CreateDirectory(Path.Combine(selectors, "element_aaa"));
+    Directory.CreateDirectory(Path.Combine(selectors, "element_bbb", "sub"));
+    File.WriteAllText(Path.Combine(selectors, "element_aaa", "selectorsV2.xml"), "<selectors/>");
+    File.WriteAllText(Path.Combine(selectors, "element_bbb", "sub", "shot.png"), "png");
+    File.WriteAllText(Path.Combine(selectors, "requirements.txt"), "requests==2.31.0\n");
+
+    var (elemZip, elemMd5, elemPkg, elemJson) = Packager.BuildAppPackage(robot);
+    elemOutDirs.Add(Path.GetDirectoryName(elemZip)!);
+    const string unionCodes = "element_aaa,element_bbb,element_only_manifest";
+    Check("Elements default includes disk dirs and manifest union", JoinCodes(elemPkg["selectordependencies"]) == unionCodes);
+    Check("Elements package.json sidecar is backfilled", JoinCodes(JsonNode.Parse(File.ReadAllText(elemJson))!["selectordependencies"]) == unionCodes);
+    Check("Elements sidecar still has no BOM", File.ReadAllBytes(elemJson)[0] == (byte)'{');
+    Check("Elements original source package.json untouched", File.ReadAllText(Path.Combine(robot, "package.json")) == sourcePkgJson);
+    using (var archive = ZipFile.OpenRead(elemZip))
+    {
+        Check("Elements zip has element group files", archive.GetEntry("xbot_selectors/element_aaa/selectorsV2.xml") is not null
+            && archive.GetEntry("xbot_selectors/element_bbb/sub/shot.png") is not null);
+        Check("Elements zip carries selector requirements.txt", archive.GetEntry("xbot_selectors/requirements.txt") is not null);
+        Check("Elements zip package.json reflects union", archive.GetEntry("package.json") is { } pkgEntry
+            && JoinCodes(JsonNode.Parse(ReadEntryText(pkgEntry))!["selectordependencies"]) == unionCodes);
+        Check("Elements zip uses forward slashes only", archive.Entries.All(e => !e.FullName.Contains('\\')));
+        Check("Elements zip has no nested xbot_robot prefix", archive.Entries.All(e => !e.FullName.StartsWith("xbot_robot/")));
+    }
+
+    var payload = ShadowBotDeployer.BuildCreateDevelopPayload("app-id", "ElemApp", elemPkg, elemMd5);
+    var appPayload = payload["appPackage"]!.AsObject();
+    Check("Elements payload registers sorted codes", JoinCodes(appPayload["elementLibraryCodes"]) == unionCodes);
+    Check("Elements payload default status is 1 in both places",
+        appPayload["elementLibraryStatus"]!.GetValue<int>() == 1 && payload["elementLibraryStatus"]!.GetValue<int>() == 1);
+    Check("Elements payload keeps upstream core fields", payload["appId"]!.GetValue<string>() == "app-id"
+        && appPayload["name"]!.GetValue<string>() == "ElemApp" && appPayload["appType"]!.GetValue<string>() == "app");
+
+    Environment.SetEnvironmentVariable("XBOT_ELEMENT_STATUS", "0");
+    var statusZeroPayload = ShadowBotDeployer.BuildCreateDevelopPayload("app-id", "ElemApp", elemPkg, elemMd5);
+    Check("Elements XBOT_ELEMENT_STATUS=0 overrides status only",
+        JoinCodes(statusZeroPayload["appPackage"]!["elementLibraryCodes"]) == unionCodes
+        && statusZeroPayload["appPackage"]!["elementLibraryStatus"]!.GetValue<int>() == 0
+        && statusZeroPayload["elementLibraryStatus"]!.GetValue<int>() == 0);
+    Environment.SetEnvironmentVariable("XBOT_ELEMENT_STATUS", null);
+
+    // 一键回退：XBOT_INCLUDE_ELEMENTS=0 时不带元素库、不登记，package.json 保持原声明。
+    Environment.SetEnvironmentVariable("XBOT_INCLUDE_ELEMENTS", "0");
+    var (plainZip, plainMd5, plainPkg, _) = Packager.BuildAppPackage(robot);
+    elemOutDirs.Add(Path.GetDirectoryName(plainZip)!);
+    using (var plainArchive = ZipFile.OpenRead(plainZip))
+    {
+        Check("Elements disabled skips xbot_selectors in zip", plainArchive.Entries.All(e => !e.FullName.StartsWith("xbot_selectors/")));
+    }
+    Check("Elements disabled leaves manifest untouched", JoinCodes(plainPkg["selectordependencies"]) == "element_bbb,element_only_manifest");
+    var plainPayload = ShadowBotDeployer.BuildCreateDevelopPayload("app-id", "ElemApp", plainPkg, plainMd5);
+    Check("Elements disabled registers empty codes and status 0",
+        JoinCodes(plainPayload["appPackage"]!["elementLibraryCodes"]) == ""
+        && plainPayload["appPackage"]!["elementLibraryStatus"]!.GetValue<int>() == 0
+        && plainPayload["elementLibraryStatus"]!.GetValue<int>() == 0);
+    Environment.SetEnvironmentVariable("XBOT_INCLUDE_ELEMENTS", null);
+
+    // 兼容布局 1：仅存在于 xbot_robot/xbot_selectors 的嵌套元素库。
+    var nestedApp = Path.Combine(elemRoot, "app-nested");
+    var nestedRobot = Path.Combine(nestedApp, "xbot_robot");
+    Directory.CreateDirectory(Path.Combine(nestedRobot, "xbot_selectors", "element_nested"));
+    File.WriteAllText(Path.Combine(nestedRobot, "package.json"), "{\"name\":\"NestedApp\",\"version\":\"1\",\"robot_type\":\"app\"}");
+    File.WriteAllText(Path.Combine(nestedRobot, "xbot_selectors", "element_nested", "selectorsV2.xml"), "<nested/>");
+    var (nestedZip, _, nestedPkg, _) = Packager.BuildAppPackage(nestedRobot);
+    elemOutDirs.Add(Path.GetDirectoryName(nestedZip)!);
+    using (var nestedArchive = ZipFile.OpenRead(nestedZip))
+    {
+        Check("Elements nested-only layout is discovered", nestedArchive.GetEntry("xbot_selectors/element_nested/selectorsV2.xml") is not null);
+        Check("Elements nested-only layout avoids xbot_selectors/xbot_selectors duplication",
+            nestedArchive.Entries.All(e => !e.FullName.StartsWith("xbot_selectors/xbot_selectors/")));
+    }
+    Check("Elements nested-only codes backfilled", JoinCodes(nestedPkg["selectordependencies"]) == "element_nested");
+
+    // 兼容布局 2：robotDir 本身就是应用根目录；不能误取父目录的 xbot_selectors。
+    var siblingTrap = Path.Combine(elemRoot, "xbot_selectors", "element_parent_wrong");
+    Directory.CreateDirectory(siblingTrap);
+    File.WriteAllText(Path.Combine(siblingTrap, "wrong.txt"), "wrong");
+    var rootApp = Path.Combine(elemRoot, "app-root-layout");
+    Directory.CreateDirectory(Path.Combine(rootApp, "xbot_selectors", "element_rootapp"));
+    File.WriteAllText(Path.Combine(rootApp, "package.json"), "{\"name\":\"RootApp\",\"version\":\"1\",\"robot_type\":\"app\"}");
+    File.WriteAllText(Path.Combine(rootApp, "xbot_selectors", "element_rootapp", "selectorsV2.xml"), "<root/>");
+    var (rootZip, _, rootPkg, _) = Packager.BuildAppPackage(rootApp);
+    elemOutDirs.Add(Path.GetDirectoryName(rootZip)!);
+    using (var rootArchive = ZipFile.OpenRead(rootZip))
+    {
+        Check("Elements robotDir-as-app-root layout is discovered", rootArchive.GetEntry("xbot_selectors/element_rootapp/selectorsV2.xml") is not null);
+        Check("Elements parent directory is never mistaken for app selectors", rootArchive.Entries.All(e => !e.FullName.Contains("element_parent_wrong")));
+    }
+    Check("Elements robotDir-as-app-root codes exclude parent trap", JoinCodes(rootPkg["selectordependencies"]) == "element_rootapp");
+
+    // 两种布局同时存在：以 xbot_robot 同级目录为准，嵌套旧副本不得残留。
+    var bothApp = Path.Combine(elemRoot, "app-both");
+    var bothRobot = Path.Combine(bothApp, "xbot_robot");
+    Directory.CreateDirectory(Path.Combine(bothRobot, "xbot_selectors", "element_nested_old"));
+    Directory.CreateDirectory(Path.Combine(bothApp, "xbot_selectors", "element_sibling_new"));
+    File.WriteAllText(Path.Combine(bothRobot, "package.json"), "{\"name\":\"BothApp\",\"version\":\"1\",\"robot_type\":\"app\"}");
+    File.WriteAllText(Path.Combine(bothRobot, "xbot_selectors", "element_nested_old", "selectorsV2.xml"), "<old/>");
+    File.WriteAllText(Path.Combine(bothApp, "xbot_selectors", "element_sibling_new", "selectorsV2.xml"), "<new/>");
+    var (bothZip, _, bothPkg, _) = Packager.BuildAppPackage(bothRobot);
+    elemOutDirs.Add(Path.GetDirectoryName(bothZip)!);
+    using (var bothArchive = ZipFile.OpenRead(bothZip))
+    {
+        Check("Elements sibling layout wins when both exist",
+            bothArchive.GetEntry("xbot_selectors/element_sibling_new/selectorsV2.xml") is not null
+            && bothArchive.Entries.All(e => !e.FullName.Contains("element_nested_old")));
+    }
+    Check("Elements sibling-wins codes are exact", JoinCodes(bothPkg["selectordependencies"]) == "element_sibling_new");
+}
+finally
+{
+    Environment.SetEnvironmentVariable("XBOT_INCLUDE_ELEMENTS", savedInclude);
+    Environment.SetEnvironmentVariable("XBOT_ELEMENT_STATUS", savedStatus);
+    try { Directory.Delete(elemRoot, true); } catch { }
+    foreach (var dir in elemOutDirs.Distinct())
+    {
+        try { if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir)) Directory.Delete(dir, true); } catch { }
+    }
 }
 
 // --- Scanner.ReadAppPythonVersion ------------------------------------------

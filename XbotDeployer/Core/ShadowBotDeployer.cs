@@ -139,63 +139,7 @@ public sealed class ShadowBotDeployer
         request.Headers.TryAddWithoutValidation("Authorization", $"bearer {targetToken}");
         request.Headers.TryAddWithoutValidation("Xybot-Client-RequestId", Guid.NewGuid().ToString());
 
-        // 对齐官方应用规范与 Xbot Deployer.exe 原生逆向协议 (VA 0x4224CB / 0x422500 - 0x423800)：
-        // 1. appPackage 仅包含核心元数据与统计信息，严禁在 appPackage 中序列化 flows / flow_groups 数组。
-        //    子流程定义完全由 package.bot 内部的 package.json 及上传的元数据 package.json 权威承载；
-        //    向 /app/develop/create 传递 flows 会触发服务端反序列化与覆写，导致云端同步时子流程丢失或变为空白。
-        // 2. appType 始终为 "app"，与 assignUploadUrl 保持一致。
-        // 3. 字符使用 JsonWriteOptions (UnsafeRelaxedJsonEscaping) 原样 UTF-8 传输，杜绝 Unicode 转义 (\uXXXX) 导致的流程名或应用名乱码。
-        var appPackage = new JsonObject
-        {
-            ["activities"] = new JsonArray(),
-            ["appFlowParamList"] = new JsonArray(),
-            ["appIcon"] = "",
-            ["appType"] = "app",
-            ["customItems"] = new JsonObject
-            {
-                ["gifUrl"] = "",
-                ["imageName"] = "",
-                ["imageUrl"] = "",
-                ["uiaType"] = "PC",
-                ["videoUrl"] = ""
-            },
-            ["description"] = "",
-            ["elementLibraryCodes"] = new JsonArray(),
-            ["enableViewSource"] = "false",
-            ["externalDependencies"] = pkgData["external_dependencies"] != null
-                ? JsonNode.Parse(pkgData["external_dependencies"]!.ToJsonString(JsonWriteOptions))
-                : new JsonArray(),
-            ["instruction"] = "",
-            ["internalDependencies"] = pkgData["internaldependencies"] != null
-                ? JsonNode.Parse(pkgData["internaldependencies"]!.ToJsonString(JsonWriteOptions))
-                : new JsonArray(),
-            ["internalautodependencies"] = pkgData["internalautodependencies"] != null
-                ? JsonNode.Parse(pkgData["internalautodependencies"]!.ToJsonString(JsonWriteOptions))
-                : new JsonArray(),
-            ["ipaasDependencies"] = new JsonArray(),
-            ["name"] = appName,
-            ["packageCode"] = "",
-            ["statistics"] = new JsonObject
-            {
-                ["blockCount"] = 1,
-                ["flowCount"] = 1,
-                ["magicBlockCount"] = 0,
-                ["sourceLineCount"] = 0
-            },
-            ["uiTags"] = "",
-            ["uiaType"] = "PC",
-            ["videoUrl"] = ""
-        };
-
-        var payload = new JsonObject
-        {
-            ["appId"] = appId,
-            ["appPackage"] = appPackage,
-            ["elementLibraryStatus"] = 0,
-            ["groupId"] = "",
-            ["packageMd5"] = packageMd5
-        };
-
+        var payload = BuildCreateDevelopPayload(appId, appName, pkgData, packageMd5);
         request.Content = new StringContent(payload.ToJsonString(JsonWriteOptions), Encoding.UTF8, "application/json");
 
         try
@@ -226,6 +170,80 @@ public sealed class ShadowBotDeployer
         {
             return (false, $"创建应用网络异常: {ex.Message}", null);
         }
+    }
+
+    /// <summary>
+    /// 构造 /api/client/app/develop/create 的注册 payload。
+    /// 元素库相关字段由 ElementMigration 统一提供，涉及 fork v1.1.4 实测有效的两处登记：
+    /// appPackage.elementLibraryCodes / elementLibraryStatus 与顶层 elementLibraryStatus。
+    /// </summary>
+    internal static JsonObject BuildCreateDevelopPayload(
+        string appId,
+        string appName,
+        JsonObject pkgData,
+        string packageMd5)
+    {
+        var includeElements = ElementMigration.IncludeElements();
+        var elementStatus = ElementMigration.GetElementLibraryStatus(includeElements);
+        var elementCodes = ElementMigration.BuildElementCodesForPayload(pkgData, includeElements);
+
+        // 对齐官方应用规范与 Xbot Deployer.exe 原生逆向协议 (VA 0x4224CB / 0x422500 - 0x423800)：
+        // 1. appPackage 仅包含核心元数据与统计信息，严禁在 appPackage 中序列化 flows / flow_groups 数组。
+        //    子流程定义完全由 package.bot 内部的 package.json 及上传的元数据 package.json 权威承载；
+        //    向 /app/develop/create 传递 flows 会触发服务端反序列化与覆写，导致云端同步时子流程丢失或变为空白。
+        // 2. appType 始终为 "app"，与 assignUploadUrl 保持一致。
+        // 3. 字符使用 JsonWriteOptions (UnsafeRelaxedJsonEscaping) 原样 UTF-8 传输，杜绝 Unicode 转义 (\uXXXX) 导致的流程名或应用名乱码。
+        var appPackage = new JsonObject
+        {
+            ["activities"] = new JsonArray(),
+            ["appFlowParamList"] = new JsonArray(),
+            ["appIcon"] = "",
+            ["appType"] = "app",
+            ["customItems"] = new JsonObject
+            {
+                ["gifUrl"] = "",
+                ["imageName"] = "",
+                ["imageUrl"] = "",
+                ["uiaType"] = "PC",
+                ["videoUrl"] = ""
+            },
+            ["description"] = "",
+            ["elementLibraryCodes"] = elementCodes,
+            ["elementLibraryStatus"] = elementStatus,
+            ["enableViewSource"] = "false",
+            ["externalDependencies"] = pkgData["external_dependencies"] != null
+                ? JsonNode.Parse(pkgData["external_dependencies"]!.ToJsonString(JsonWriteOptions))
+                : new JsonArray(),
+            ["instruction"] = "",
+            ["internalDependencies"] = pkgData["internaldependencies"] != null
+                ? JsonNode.Parse(pkgData["internaldependencies"]!.ToJsonString(JsonWriteOptions))
+                : new JsonArray(),
+            ["internalautodependencies"] = pkgData["internalautodependencies"] != null
+                ? JsonNode.Parse(pkgData["internalautodependencies"]!.ToJsonString(JsonWriteOptions))
+                : new JsonArray(),
+            ["ipaasDependencies"] = new JsonArray(),
+            ["name"] = appName,
+            ["packageCode"] = "",
+            ["statistics"] = new JsonObject
+            {
+                ["blockCount"] = 1,
+                ["flowCount"] = 1,
+                ["magicBlockCount"] = 0,
+                ["sourceLineCount"] = 0
+            },
+            ["uiTags"] = "",
+            ["uiaType"] = "PC",
+            ["videoUrl"] = ""
+        };
+
+        return new JsonObject
+        {
+            ["appId"] = appId,
+            ["appPackage"] = appPackage,
+            ["elementLibraryStatus"] = elementStatus,
+            ["groupId"] = "",
+            ["packageMd5"] = packageMd5
+        };
     }
 
     public async Task<bool> SaveDevelopTimeAsync(string targetToken, string appId)
@@ -360,7 +378,8 @@ public sealed class ShadowBotDeployer
                 robotDir: robotDir,
                 newAppName: newAppName,
                 newUuid: freshUuid,
-                encryptPython: encryptPython
+                encryptPython: encryptPython,
+                logCallback: logCallback
             );
             zipPath = builtZip;
 

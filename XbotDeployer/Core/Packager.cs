@@ -39,7 +39,8 @@ public static class Packager
         string? newAppName = null,
         string? newUuid = null,
         bool encryptPython = false,
-        string? outputDir = null)
+        string? outputDir = null,
+        Action<string>? logCallback = null)
     {
         if (!Directory.Exists(robotDir))
         {
@@ -115,6 +116,9 @@ public static class Packager
             // 修复流程内部积木块显示名与明文 flow.json 同步，确保接收端影刀编辑器完整加载子流程
             RepairFlowBlockDisplays(stageDir, pkgData);
 
+            // 元素库随迁移走（默认开启；XBOT_INCLUDE_ELEMENTS=0 可恢复上游行为）
+            ApplyElementLibrary(stageDir, robotDir, pkgData, logCallback);
+
             // Write back package.json (无 BOM：影刀自身写出的 package.json 均无 BOM，并杜绝 Unicode 转义)
             File.WriteAllText(pkgFile, pkgData.ToJsonString(JsonWriteOptions), Utf8NoBom);
 
@@ -157,6 +161,86 @@ public static class Packager
                 // ignore
             }
         }
+    }
+
+    /// <summary>
+    /// 把应用的 xbot_selectors/ 纳入 package.bot 根（与实测有效的 v1.1.4 root 布局一致），
+    /// 并回填 package.json.selectordependencies 为「磁盘 element_* 目录 ∪ 原声明」。
+    /// 关闭开关时不改 package.json、不复制元素库，与上游行为一致。
+    /// </summary>
+    private static void ApplyElementLibrary(
+        string stageDir,
+        string robotDir,
+        JsonObject pkgData,
+        Action<string>? logCallback)
+    {
+        if (!ElementMigration.IncludeElements())
+        {
+            logCallback?.Invoke("[INFO] 元素库随迁移走已关闭 (XBOT_INCLUDE_ELEMENTS=0)，按上游行为打包。");
+            return;
+        }
+
+        var selectorsDir = ElementMigration.ResolveSelectorsDir(robotDir);
+        var codes = ElementMigration.CollectCodes(selectorsDir, pkgData);
+
+        if (codes.Count > 0)
+        {
+            var codesArray = new JsonArray();
+            foreach (var code in codes) codesArray.Add(code);
+            pkgData["selectordependencies"] = codesArray;
+            logCallback?.Invoke($"[INFO] 元素组 {codes.Count} 个：{string.Join(", ", codes)}");
+        }
+        else
+        {
+            logCallback?.Invoke("[INFO] 未发现元素库（跳过）");
+        }
+
+        if (string.IsNullOrEmpty(selectorsDir) || !Directory.Exists(selectorsDir))
+        {
+            if (codes.Count > 0)
+            {
+                logCallback?.Invoke("[WARN] 未找到 xbot_selectors 目录，仅保留 package.json 已声明的元素引用。");
+            }
+            return;
+        }
+
+        var targetSelectorsDir = Path.Combine(stageDir, ElementMigration.SelectorsDirName);
+        try
+        {
+            // CopyDirectory 已把 robotDir 整体复制进 stageDir；若其中夹带非标准嵌套 xbot_selectors，
+            // 先移除，保证包根 xbot_selectors 与最终选定的源目录内容完全一致且不重复。
+            if (Directory.Exists(targetSelectorsDir))
+            {
+                Directory.Delete(targetSelectorsDir, true);
+            }
+
+            var copiedFiles = CopyElementTree(selectorsDir, targetSelectorsDir);
+            logCallback?.Invoke($"[INFO] 已写入 xbot_selectors/：{copiedFiles} 个文件");
+        }
+        catch (Exception ex)
+        {
+            // 元素库是业务必需资产：复制失败必须中止打包，避免静默产出缺元素的“成功”包。
+            throw new IOException($"复制元素库 xbot_selectors 失败: {ex.Message}", ex);
+        }
+    }
+
+    private static int CopyElementTree(string sourceDir, string destDir)
+    {
+        Directory.CreateDirectory(destDir);
+        var count = 0;
+
+        foreach (var dir in Directory.GetDirectories(sourceDir))
+        {
+            count += CopyElementTree(dir, Path.Combine(destDir, Path.GetFileName(dir)));
+        }
+
+        foreach (var file in Directory.GetFiles(sourceDir))
+        {
+            File.Copy(file, Path.Combine(destDir, Path.GetFileName(file)), true);
+            count++;
+        }
+
+        return count;
     }
 
     private static void CreateStandardZip(string sourceDir, string zipPath)
