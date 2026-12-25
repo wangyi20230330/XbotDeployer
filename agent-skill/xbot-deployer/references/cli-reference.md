@@ -1,4 +1,4 @@
-# xbot-deployer CLI 参考（v2.2.1-elements.2）
+# xbot-deployer CLI 参考（v2.2.1-elements.3）
 
 可执行文件：`scripts/xbot-deployer.exe`（Windows x64 自包含）。所有命令支持 `--json`：stdout 只输出最终 JSON，过程日志写 stderr。
 `--help` 可加在任意命令后。应用选择器可为完整 UUID、完整应用名或唯一的名称/UUID 前缀（有歧义会报错并列出候选）。

@@ -26,7 +26,8 @@ public sealed class ShadowBotUser : INotifyPropertyChanged
         string userDir,
         int appCount,
         string? loginName = null,
-        string? localPasswordCipher = null)
+        string? localPasswordCipher = null,
+        string? accountUserName = null)
     {
         UserId = userId;
         DisplayName = displayName;
@@ -34,6 +35,7 @@ public sealed class ShadowBotUser : INotifyPropertyChanged
         _appCount = appCount;
         LoginName = !string.IsNullOrWhiteSpace(loginName) ? loginName.Trim() : userId;
         LocalPasswordCipher = string.IsNullOrWhiteSpace(localPasswordCipher) ? null : localPasswordCipher.Trim();
+        AccountUserName = string.IsNullOrWhiteSpace(accountUserName) ? null : accountUserName.Trim();
     }
 
     public string UserId { get; }
@@ -41,6 +43,8 @@ public sealed class ShadowBotUser : INotifyPropertyChanged
     public string UserDir { get; }
     /// <summary>影刀登录账号（Account.xml 的 Name，回退 UserName）；仅用于填充接收方账号，不用于日志。</summary>
     public string LoginName { get; }
+    /// <summary>影刀 Account.xml 的 UserName（登录别名）；只用于与本工具已保存联系人去重匹配。</summary>
+    public string? AccountUserName { get; }
     /// <summary>影刀 Account.xml 中保存的本机密码密文；只交给本机影子账号读取器解密，不写日志、不落盘。</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public string? LocalPasswordCipher { get; }
@@ -540,11 +544,13 @@ public static class Scanner
 
                 string? loginName = null;
                 string? localPasswordCipher = null;
+                string? accountUserName = null;
                 if (hasAssignedAccount)
                 {
                     var account = accounts[accountIndex];
                     loginName = !string.IsNullOrWhiteSpace(account.Name) ? account.Name : account.UserName;
                     localPasswordCipher = account.Password;
+                    accountUserName = account.UserName;
                 }
                 else
                 {
@@ -559,7 +565,8 @@ public static class Scanner
                     profile.UserDir,
                     appCount,
                     loginName,
-                    localPasswordCipher));
+                    localPasswordCipher,
+                    accountUserName));
             }
         }
 

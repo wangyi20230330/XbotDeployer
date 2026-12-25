@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -307,6 +308,8 @@ public sealed class ReceiverAccountOption
     /// <summary>下拉框显示的单行文本（联系人 Username 或本机影刀用户 LoginName）。</summary>
     public required string DisplayText { get; init; }
     public required string LoginName { get; init; }
+    /// <summary>本机用户的 Account.xml UserName 登录别名，用于与已保存联系人去重匹配。</summary>
+    public string? AccountUserName { get; init; }
 
     /// <summary>仅用于填入 PasswordBox；不序列化、不显示明文。</summary>
     [JsonIgnore]
@@ -338,6 +341,7 @@ public static class ReceiverAccountDirectory
                 // 本机用户选项只显示登录账号一行（例如 15120344700），不再显示辅助说明 / 掩码状态行。
                 DisplayText = user.LoginName,
                 LoginName = user.LoginName,
+                AccountUserName = user.AccountUserName,
                 Password = password,
                 IsLocalUser = true
             });
@@ -347,25 +351,84 @@ public static class ReceiverAccountDirectory
     }
 
     /// <summary>
-    /// 合并下拉选项：手动保存的联系人排在前面，本机影刀用户排在后面。
-    /// 同类各自保持原顺序；两者登录账号相同时保留两条（上面联系人、下面本机用户）。
+    /// 合并下拉选项：手动保存的联系人排在前面（按最近使用时间 / 创建时间倒序），
+    /// 本机影刀用户排在后面（保持 Scanner 的最近活跃顺序）。
+    /// 同一账号只保留一条：联系人优先（使用其已保存密码与最后使用记录），
+    /// 通过 LoginName 或 AccountUserName 匹配的本机用户条目会被去重，不再重复出现在下面。
     /// </summary>
     public static List<ReceiverAccountOption> MergeChoices(
         IEnumerable<ContactItem> savedContacts,
         IEnumerable<ReceiverAccountOption> localUserOptions)
     {
+        var locals = localUserOptions.ToList();
+        var consumedLocal = new bool[locals.Count];
         var choices = new List<ReceiverAccountOption>();
-        foreach (var contact in savedContacts)
+        var seenContactNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        var orderedContacts = savedContacts
+            .OrderByDescending(GetLastUsedSortKey)
+            .ThenByDescending(c => c.Id)
+            .ToList();
+
+        foreach (var contact in orderedContacts)
         {
+            var username = contact.Username.Trim();
+            if (username.Length == 0 || !seenContactNames.Add(username)) continue;
+
+            ReceiverAccountOption? matchedLocal = null;
+            for (var i = 0; i < locals.Count; i++)
+            {
+                if (!SameAccount(locals[i], username)) continue;
+                consumedLocal[i] = true;
+                matchedLocal ??= locals[i];
+            }
+
             choices.Add(new ReceiverAccountOption
             {
-                DisplayText = contact.Username,
-                LoginName = contact.Username,
+                DisplayText = username,
+                LoginName = username,
+                AccountUserName = matchedLocal?.AccountUserName,
                 Password = contact.Password,
                 IsLocalUser = false
             });
         }
-        choices.AddRange(localUserOptions);
+
+        var seenLocalAliases = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < locals.Count; i++)
+        {
+            if (consumedLocal[i]) continue;
+            var local = locals[i];
+            var isDuplicate = !seenLocalAliases.Add(local.LoginName);
+            if (!string.IsNullOrWhiteSpace(local.AccountUserName) &&
+                !string.Equals(local.AccountUserName, local.LoginName, StringComparison.OrdinalIgnoreCase) &&
+                !seenLocalAliases.Add(local.AccountUserName!))
+            {
+                isDuplicate = true;
+            }
+            if (!isDuplicate) choices.Add(local);
+        }
+
         return choices;
+    }
+
+    private static bool SameAccount(ReceiverAccountOption localOption, string savedUsername)
+    {
+        return string.Equals(localOption.LoginName, savedUsername, StringComparison.OrdinalIgnoreCase)
+            || (!string.IsNullOrWhiteSpace(localOption.AccountUserName) &&
+                string.Equals(localOption.AccountUserName, savedUsername, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static DateTime GetLastUsedSortKey(ContactItem contact)
+    {
+        var raw = string.IsNullOrWhiteSpace(contact.LastUsedAt) ? contact.CreatedAt : contact.LastUsedAt;
+        if (DateTime.TryParse(
+                raw,
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
+                out var parsed))
+        {
+            return parsed;
+        }
+        return DateTime.MinValue;
     }
 }

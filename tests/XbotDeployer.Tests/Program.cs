@@ -336,6 +336,9 @@ try
     Check("Scanner.GetShadowBotUsers carries local password cipher for receiver autofill",
         users.FirstOrDefault(u => u.UserDir == profileA)?.LocalPasswordCipher == "cipher-a"
         && users.FirstOrDefault(u => u.UserDir == profileB)?.LocalPasswordCipher == "cipher-b");
+    Check("Scanner exposes Account.xml UserName alias for dedupe",
+        users.FirstOrDefault(u => u.UserDir == profileA)?.AccountUserName == "user-a@example.com"
+        && users.FirstOrDefault(u => u.UserDir == profileB)?.AccountUserName == "user-b@example.com");
 
     var receiverOptions = ReceiverAccountDirectory.BuildFromUsers(users);
     Check("ReceiverAccountDirectory builds options for every local user", receiverOptions.Count == users.Count);
@@ -355,6 +358,47 @@ try
         && mergedChoices.Skip(1).All(o => o.IsLocalUser));
     Check("Merged choices keep local users as plain login names",
         mergedChoices.Skip(1).All(o => o.DisplayText == o.LoginName && o.DisplayText == o.LoginName.Trim()));
+
+    // 同一账号既在常用联系人又在本地用户：按 LoginName 或 Account.xml UserName 去重，只保留上面联系人一条。
+    var dedupeByLogin = ReceiverAccountDirectory.MergeChoices(
+        new[] { new ContactItem(2, "13800000001", "saved-pwd-1", "", "2026-12-24 10:00:00", "2026-12-25 10:00:00") },
+        receiverOptions);
+    Check("Merged choices dedupe contact and local user by LoginName",
+        dedupeByLogin.Count == receiverOptions.Count
+        && dedupeByLogin.Count(o => string.Equals(o.LoginName, "13800000001", StringComparison.OrdinalIgnoreCase)) == 1
+        && !dedupeByLogin[0].IsLocalUser && dedupeByLogin[0].Password == "saved-pwd-1"
+        && dedupeByLogin.Skip(1).All(o => o.IsLocalUser && o.LoginName == "13800000002"));
+
+    var dedupeByAlias = ReceiverAccountDirectory.MergeChoices(
+        new[] { new ContactItem(3, "user-a@example.com", "saved-pwd-alias", "", "2026-12-24 10:00:00", null) },
+        receiverOptions);
+    Check("Merged choices dedupe contact and local user by Account.xml UserName alias",
+        dedupeByAlias.Count == receiverOptions.Count
+        && dedupeByAlias.Count(o => string.Equals(o.AccountUserName, "user-a@example.com", StringComparison.OrdinalIgnoreCase)) == 1
+        && dedupeByAlias.Count(o => o.LoginName == "13800000001") == 0
+        && !dedupeByAlias[0].IsLocalUser);
+
+    // 常用联系人按最近使用时间倒序（没有 last_used_at 才回退 created_at），不按保存顺序。
+    var usageOrdered = ReceiverAccountDirectory.MergeChoices(new[]
+    {
+        new ContactItem(10, "older@example.com", "p1", "", "2026-12-20 10:00:00", "2026-12-24 09:00:00"),
+        new ContactItem(11, "recent@example.com", "p2", "", "2026-12-19 10:00:00", "2026-12-25 09:00:00"),
+        new ContactItem(12, "never-used-new@example.com", "p3", "", "2026-12-25 08:00:00", null)
+    }, Array.Empty<ReceiverAccountOption>());
+    Check("Merged choices sort saved contacts by last used time then created time",
+        usageOrdered.Select(o => o.DisplayText).SequenceEqual(new[]
+        {
+            "recent@example.com", "never-used-new@example.com", "older@example.com"
+        }));
+
+    var sameAliasLocal = new ReceiverAccountOption
+    {
+        DisplayText = "solo", LoginName = "solo", AccountUserName = "solo",
+        Password = "local-password", IsLocalUser = true
+    };
+    var unmatchedLocal = ReceiverAccountDirectory.MergeChoices(Array.Empty<ContactItem>(), new[] { sameAliasLocal });
+    Check("Unmatched local user whose alias equals login name is not dropped",
+        unmatchedLocal.Count == 1 && unmatchedLocal[0].IsLocalUser && unmatchedLocal[0].DisplayText == "solo");
 }
 finally
 {

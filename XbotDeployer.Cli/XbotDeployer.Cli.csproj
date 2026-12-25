@@ -8,7 +8,7 @@
     <UseWPF>true</UseWPF>
     <AssemblyName>xbot-deployer</AssemblyName>
     <RootNamespace>XbotDeployer.Cli</RootNamespace>
-    <Version>2.2.1-elements.2</Version>
+    <Version>2.2.1-elements.3</Version>
     <Authors>wangyi20230330</Authors>
     <Description>Agent-callable command line interface for XbotDeployer.</Description>
     <DebugType>none</DebugType>
