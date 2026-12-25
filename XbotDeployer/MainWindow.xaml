@@ -252,8 +252,9 @@
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <ui:TextBlock Grid.Column="0" Text="常用联系人:" VerticalAlignment="Center" />
-                            <ComboBox Grid.Column="1" x:Name="CmbContacts" SelectionChanged="CmbContacts_SelectionChanged" Margin="0,0,6,0" />
+                            <ui:TextBlock Grid.Column="0" Text="快速选择:" VerticalAlignment="Center" />
+                            <ComboBox Grid.Column="1" x:Name="CmbContacts" SelectionChanged="CmbContacts_SelectionChanged" Margin="0,0,6,0"
+                                      ToolTip="上面是常用联系人，下面是本机影刀用户；选择后自动填入接收人账号与密码（密码仅以掩码显示，可手动修改）" />
                             <ui:Button x:Name="BtnManageContacts" Grid.Column="2" Content="管理" Click="BtnManageContacts_Click" />
                         </Grid>
 
@@ -263,7 +264,7 @@
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
                             <ui:TextBlock Grid.Column="0" Text="接收人账号:" VerticalAlignment="Center" />
-                            <ui:TextBox Grid.Column="1" x:Name="TxtTargetUser" PlaceholderText="手机号 / 用户名" />
+                            <ui:TextBox Grid.Column="1" x:Name="TxtTargetUser" PlaceholderText="手机号 / 用户名（可直接手动输入）" TextChanged="TxtTargetUser_TextChanged" />
                         </Grid>
 
                         <Grid Margin="0,0,0,8">

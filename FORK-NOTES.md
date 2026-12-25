@@ -3,7 +3,7 @@
 - **上游**：<https://github.com/tom613951/XbotDeployer>（作者 tom613951）
 - **本 fork**：<https://github.com/wangyi20230330/XbotDeployer>
 - **本分支基线**：上游 `v2.2.1`（`c2ff6c7`，2026-12-23）
-- **版本号**：`2.2.1-elements.1`（基于上游 v2.2.1 + 元素库迁移修复移植）
+- **版本号**：`2.2.1-elements.2`（基于上游 v2.2.1 + 元素库迁移修复移植 + 接收方本机用户/本地密码自动填充）
 - **Agent 工具分支**：`feat/agent-tool` 在元素修复之上新增 `XbotDeployer.Cli` 与 `agent-skill/xbot-deployer/`，把 GUI 交互流程封装为可被 agent 调用的 CLI/Skill（详见 README「Agent 调用」与 [SKILL.md](agent-skill/xbot-deployer/SKILL.md)）。
 - **回退基线**：`main` 分支的 `v1.1.5` 是旧的 Python / PyQt6 版；本分支是 C# / .NET 10 WPF 版，两者并存，未改写 `main`。
 
@@ -34,6 +34,13 @@
 - 命令覆盖：`doctor` / `users` / `apps` / `inspect` / `export` / `migrate` / `publish`；全部支持 `--json` 与分级退出码。
 - 安全门禁：`migrate` / `publish` 需 `--yes` 或先 `--dry-run`；密码仅从 `--contact` / `--password-env` / `--password-stdin` 读取；不向 agent 开放删除与联系人写操作。
 - `agent-skill/xbot-deployer/SKILL.md` 是可移植 Agent Skill（SOP + 安全规则），`references/cli-reference.md` 是命令/JSON 参考；`agent-skill/pack.ps1` 打包自包含 CLI 到 `dist/xbot-deployer-skill/xbot-deployer-skill-win-x64.zip`。
+
+## 接收方本机账号优化
+
+- 右侧「目标接收方账号」的「快速选择」下拉合并常用联系人与本机影刀用户：**常用联系人在上、本机用户在下面**；本机用户选项只显示登录账号一行（`Account.xml` 的 Name 优先，如 `15120344700`），不显示第二行说明。
+- 选中联系人/本机用户自动填充「接收人账号」与「接收人密码」；密码控件始终为掩码显示，不输出明文、不写日志/CLI JSON。
+- 密码读取：在独立 PowerShell 7 子进程中调用影刀安装目录的 `ShadowBot.Runtime.PasswordCrypto.Decode`（密文走匿名 stdin、明文 Base64 走匿名 stdout，仅内存）；子进程隔离避免影刀混淆程序集在 .NET 10 单文件进程内的稳定性问题；环境缺少 PowerShell 7 或解码失败时自动回退为手动输入。
+- 手动输入路径不变：可直接在「接收人账号 / 密码」输入其它账号；「常用联系人」管理/新增/删除与存储格式未改。
 
 ## 开关（环境变量）
 

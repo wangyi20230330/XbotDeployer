@@ -34,10 +34,12 @@ public partial class MainWindow : FluentWindow
     private List<ShadowBotApp> _allApps = [];
     private List<ShadowBotApp> _filteredApps = [];
     private List<ContactItem> _contacts = [];
+    private List<ReceiverAccountOption> _localAccountOptions = [];
 
     private bool _isMigrating;
     private bool _isScanning;
     private bool _suppressUserChange;
+    private bool _suppressAccountChoiceChange;
     private bool _isUpdatingSelection;
     private int _scanVersion;
     private int _copyFeedbackVersion;
@@ -85,6 +87,8 @@ public partial class MainWindow : FluentWindow
         try
         {
             _users = await Task.Run(() => Scanner.GetShadowBotUsers());
+            _localAccountOptions = await Task.Run(() => ReceiverAccountDirectory.BuildFromUsers(_users));
+            LoadContacts();
 
             _suppressUserChange = true;
             CmbUsers.ItemsSource = null;
@@ -127,9 +131,22 @@ public partial class MainWindow : FluentWindow
         try
         {
             _contacts = _contactsDb.GetAll();
-            CmbContacts.ItemsSource = null;
-            CmbContacts.ItemsSource = _contacts;
-            CmbContacts.DisplayMemberPath = "Username";
+            var currentTarget = TxtTargetUser.Text.Trim();
+            var choices = ReceiverAccountDirectory.MergeChoices(_contacts, _localAccountOptions);
+            _suppressAccountChoiceChange = true;
+            try
+            {
+                CmbContacts.ItemsSource = null;
+                CmbContacts.DisplayMemberPath = "DisplayText";
+                CmbContacts.ItemsSource = choices;
+                CmbContacts.SelectedItem = string.IsNullOrEmpty(currentTarget)
+                    ? null
+                    : choices.FirstOrDefault(c => string.Equals(c.LoginName, currentTarget, StringComparison.OrdinalIgnoreCase));
+            }
+            finally
+            {
+                _suppressAccountChoiceChange = false;
+            }
         }
         catch (Exception ex)
         {
@@ -740,12 +757,46 @@ public partial class MainWindow : FluentWindow
 
     // ---------------------------------------------------------------- contacts
 
+    private void TxtTargetUser_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_suppressAccountChoiceChange) return;
+        if (CmbContacts.SelectedItem is ReceiverAccountOption option &&
+            !string.Equals(option.LoginName, TxtTargetUser.Text.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            _suppressAccountChoiceChange = true;
+            try
+            {
+                CmbContacts.SelectedIndex = -1;
+            }
+            finally
+            {
+                _suppressAccountChoiceChange = false;
+            }
+        }
+    }
+
+    /// <summary>统一的接收方字段填充：只改内存/掩码控件，不显示也不记录明文密码。</summary>
+    private void ApplyTargetFields(string username, string? password, bool clearAccountSelection)
+    {
+        _suppressAccountChoiceChange = true;
+        try
+        {
+            if (clearAccountSelection) CmbContacts.SelectedIndex = -1;
+            TxtTargetUser.Text = username;
+            TxtTargetPassword.Password = password ?? "";
+        }
+        finally
+        {
+            _suppressAccountChoiceChange = false;
+        }
+    }
+
     private void CmbContacts_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (CmbContacts.SelectedItem is ContactItem contact)
+        if (_suppressAccountChoiceChange) return;
+        if (CmbContacts.SelectedItem is ReceiverAccountOption option)
         {
-            TxtTargetUser.Text = contact.Username;
-            TxtTargetPassword.Password = contact.Password;
+            ApplyTargetFields(option.LoginName, option.Password, clearAccountSelection: false);
         }
     }
 

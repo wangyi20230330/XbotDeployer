@@ -20,17 +20,30 @@ public sealed class ShadowBotUser : INotifyPropertyChanged
 {
     private int _appCount;
 
-    public ShadowBotUser(string userId, string displayName, string userDir, int appCount)
+    public ShadowBotUser(
+        string userId,
+        string displayName,
+        string userDir,
+        int appCount,
+        string? loginName = null,
+        string? localPasswordCipher = null)
     {
         UserId = userId;
         DisplayName = displayName;
         UserDir = userDir;
         _appCount = appCount;
+        LoginName = !string.IsNullOrWhiteSpace(loginName) ? loginName.Trim() : userId;
+        LocalPasswordCipher = string.IsNullOrWhiteSpace(localPasswordCipher) ? null : localPasswordCipher.Trim();
     }
 
     public string UserId { get; }
     public string DisplayName { get; }
     public string UserDir { get; }
+    /// <summary>影刀登录账号（Account.xml 的 Name，回退 UserName）；仅用于填充接收方账号，不用于日志。</summary>
+    public string LoginName { get; }
+    /// <summary>影刀 Account.xml 中保存的本机密码密文；只交给本机影子账号读取器解密，不写日志、不落盘。</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? LocalPasswordCipher { get; }
 
     public int AppCount
     {
@@ -519,13 +532,34 @@ public static class Scanner
 
             foreach (var profile in profiles)
             {
-                var displayName = assignedAccounts.TryGetValue(profile.UserDir, out var accountIndex)
+                var hasAssignedAccount = assignedAccounts.TryGetValue(profile.UserDir, out var accountIndex);
+                var displayName = hasAssignedAccount
                     ? FormatAccountLabel(accounts[accountIndex])
                     : profile.OwnerNames.FirstOrDefault() ?? profile.FolderName;
                 if (string.IsNullOrEmpty(displayName)) displayName = profile.FolderName;
 
+                string? loginName = null;
+                string? localPasswordCipher = null;
+                if (hasAssignedAccount)
+                {
+                    var account = accounts[accountIndex];
+                    loginName = !string.IsNullOrWhiteSpace(account.Name) ? account.Name : account.UserName;
+                    localPasswordCipher = account.Password;
+                }
+                else
+                {
+                    // 无 Account.xml 记录时仅回退可用的本地标识；该条目不保证可用于登录，密码仍需手动输入。
+                    loginName = profile.OwnerNames.FirstOrDefault();
+                }
+
                 var appCount = ScanLocalApps(profile.UserDir).Count;
-                users.Add(new ShadowBotUser(profile.FolderName, displayName, profile.UserDir, appCount));
+                users.Add(new ShadowBotUser(
+                    profile.FolderName,
+                    displayName,
+                    profile.UserDir,
+                    appCount,
+                    loginName,
+                    localPasswordCipher));
             }
         }
 
@@ -540,9 +574,9 @@ public static class Scanner
     /// <summary>
     /// 读取 users 根目录下 Account.xml 的账号信息（按 XML 中的顺序，即首次登录顺序）。
     /// </summary>
-    private static List<(string Name, string UserName, string DisplayName, string EnterpriseName)> ReadAccountInfos(string usersRoot)
+    private static List<(string Name, string UserName, string DisplayName, string EnterpriseName, string Password)> ReadAccountInfos(string usersRoot)
     {
-        var accounts = new List<(string Name, string UserName, string DisplayName, string EnterpriseName)>();
+        var accounts = new List<(string Name, string UserName, string DisplayName, string EnterpriseName, string Password)>();
         var accXml = Path.Combine(usersRoot, "Account.xml");
         if (!File.Exists(accXml)) return accounts;
 
@@ -555,7 +589,8 @@ public static class Scanner
                     acc.Element("Name")?.Value?.Trim() ?? "",
                     acc.Element("UserName")?.Value?.Trim() ?? "",
                     acc.Element("UserInfoDisplayName")?.Value?.Trim() ?? "",
-                    acc.Element("EnterpriseName")?.Value?.Trim() ?? ""));
+                    acc.Element("EnterpriseName")?.Value?.Trim() ?? "",
+                    acc.Element("Password")?.Value?.Trim() ?? ""));
             }
         }
         catch
@@ -702,7 +737,7 @@ public static class Scanner
         return map;
     }
 
-    private static string FormatAccountLabel((string Name, string UserName, string DisplayName, string EnterpriseName) account)
+    private static string FormatAccountLabel((string Name, string UserName, string DisplayName, string EnterpriseName, string Password) account)
     {
         var bestName = !string.IsNullOrEmpty(account.DisplayName) ? account.DisplayName
             : (!string.IsNullOrEmpty(account.UserName) ? account.UserName : account.Name);

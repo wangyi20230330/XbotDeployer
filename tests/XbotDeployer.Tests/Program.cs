@@ -278,14 +278,16 @@ try
         <?xml version="1.0" encoding="utf-8"?>
         <ArrayOfAccountInfo xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
           <AccountInfo>
-            <Name>user-a@example.com</Name>
+            <Name>13800000001</Name>
             <UserName>user-a@example.com</UserName>
+            <Password>cipher-a</Password>
             <UserInfoDisplayName>测试用户A</UserInfoDisplayName>
             <EnterpriseName>示例企业A</EnterpriseName>
           </AccountInfo>
           <AccountInfo>
-            <Name>user-b@example.com</Name>
+            <Name>13800000002</Name>
             <UserName>user-b@example.com</UserName>
+            <Password>cipher-b</Password>
             <UserInfoDisplayName>测试用户B</UserInfoDisplayName>
             <EnterpriseName>示例企业B</EnterpriseName>
           </AccountInfo>
@@ -328,6 +330,31 @@ try
         users.FirstOrDefault(u => u.UserDir == profileA)?.DisplayName == "测试用户A (示例企业A)");
     Check("Scanner.GetShadowBotUsers maps second account",
         users.FirstOrDefault(u => u.UserDir == profileB)?.DisplayName == "测试用户B (示例企业B)");
+    Check("Scanner.GetShadowBotUsers exposes login name from Account.xml Name",
+        users.FirstOrDefault(u => u.UserDir == profileA)?.LoginName == "13800000001"
+        && users.FirstOrDefault(u => u.UserDir == profileB)?.LoginName == "13800000002");
+    Check("Scanner.GetShadowBotUsers carries local password cipher for receiver autofill",
+        users.FirstOrDefault(u => u.UserDir == profileA)?.LocalPasswordCipher == "cipher-a"
+        && users.FirstOrDefault(u => u.UserDir == profileB)?.LocalPasswordCipher == "cipher-b");
+
+    var receiverOptions = ReceiverAccountDirectory.BuildFromUsers(users);
+    Check("ReceiverAccountDirectory builds options for every local user", receiverOptions.Count == users.Count);
+    Check("ReceiverAccountDirectory falls back to manual password when cipher cannot be decoded",
+        receiverOptions.Any(o => o.LoginName == "13800000001" && !o.HasPassword && o.IsLocalUser));
+    Check("Local user option shows only the login name on one line",
+        receiverOptions.All(o => o.IsLocalUser && o.DisplayText == o.LoginName && !o.DisplayText.Contains('\n')));
+    Check("ReceiverAccountDirectory never puts a password into display text",
+        receiverOptions.All(o => !o.DisplayText.Contains("cipher-a") && !o.DisplayText.Contains("cipher-b")));
+
+    var savedContact = new ContactItem(1, "saved@example.com", "saved-password", "备注", "", null);
+    var mergedChoices = ReceiverAccountDirectory.MergeChoices(new[] { savedContact }, receiverOptions);
+    Check("Merged choices put saved contacts before local users",
+        mergedChoices.Count == receiverOptions.Count + 1
+        && !mergedChoices[0].IsLocalUser && mergedChoices[0].DisplayText == "saved@example.com"
+        && mergedChoices[0].Password == "saved-password"
+        && mergedChoices.Skip(1).All(o => o.IsLocalUser));
+    Check("Merged choices keep local users as plain login names",
+        mergedChoices.Skip(1).All(o => o.DisplayText == o.LoginName && o.DisplayText == o.LoginName.Trim()));
 }
 finally
 {

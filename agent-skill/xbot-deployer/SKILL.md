@@ -5,7 +5,7 @@ description: 影刀（ShadowBot）应用迁移、导出与发版的 agent 工具
 
 # xbot-deployer — 影刀应用迁移/导出/发版（Agent CLI）
 
-本 Skill 把 XbotDeployer v2.2.1-elements.1（C# / .NET 10）的图形界面交互流程封装为**确定性命令行工具**。
+本 Skill 把 XbotDeployer v2.2.1-elements.2（C# / .NET 10）的图形界面交互流程封装为**确定性命令行工具**。
 GUI 与 CLI 共用同一套 Core：`Scanner`（检测用户/应用/本地网关）、`Packager`（打包 + 元素库随迁移走）、
 `AuthService`（账号登录）与 `ShadowBotDeployer`（上传/注册/自动发版/校验）。**优先调用 CLI，不要用鼠标自动化点 GUI。**
 
