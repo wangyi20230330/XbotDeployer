@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>xbot-deployer</AssemblyName>
+    <RootNamespace>XbotDeployer.Cli</RootNamespace>
+    <Version>2.2.1-elements.1</Version>
+    <Authors>wangyi20230330</Authors>
+    <Description>Agent-callable command line interface for XbotDeployer.</Description>
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\XbotDeployer\XbotDeployer.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -2,6 +2,7 @@
 [Bb]in/
 [Oo]bj/
 [Pp]ublish/
+dist/
 *.user
 *.suo
 *.userosscache

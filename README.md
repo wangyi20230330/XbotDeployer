@@ -52,3 +52,23 @@ dotnet publish .\XbotDeployer\XbotDeployer.csproj -c Release -r win-x64 --self-c
 3. 在左侧应用列表中勾选需要导出的备份或需要迁移的应用，亦可右键条目进行重命名、缓存清理或彻底删除。
 4. 在右侧配置接收方账号与密码，可保存至常用联系人以备后续使用。
 5. 点击“开始一键迁移选中应用”，在右侧终端中实时查看打包、上传与云端校验日志。
+
+## Agent 调用（CLI + Skill）
+
+本分支把 GUI 的交互流程封装为可被 agent 直接调用的命令行工具 `xbot-deployer`（`XbotDeployer.Cli`，与 GUI 共用同一套 Core）：
+
+```powershell
+xbot-deployer doctor --json
+xbot-deployer users --json
+xbot-deployer apps --user <userId> --json
+xbot-deployer inspect <应用UUID> --user <userId> --json
+xbot-deployer export <应用UUID...> --user <userId> --out <目录> --json
+xbot-deployer migrate <应用UUID...> --user <userId> --target-user <接收方账号> --dry-run --json
+xbot-deployer migrate <应用UUID...> --user <userId> --target-user <接收方账号> --contact <已保存联系人> --yes --json
+xbot-deployer publish <应用UUID...> --user <userId> --log "发版说明" --yes --json
+```
+
+- 全部命令支持 `--json`（stdout 仅 JSON，过程日志走 stderr）；退出码 0/1/2。
+- 实际 `migrate` / `publish` 必须 `--yes`；密码仅经 `--contact` / `--password-env` / `--password-stdin` 传入，永不进命令行与日志。
+- Agent Skill 说明与 SOP：[agent-skill/xbot-deployer/SKILL.md](agent-skill/xbot-deployer/SKILL.md)；完整命令/JSON 字段：[cli-reference.md](agent-skill/xbot-deployer/references/cli-reference.md)。
+- 打包成可分发的 Skill（含自包含 `xbot-deployer.exe` 与 zip）：`pwsh -File agent-skill/pack.ps1`，产物在 `dist/xbot-deployer-skill/`。
